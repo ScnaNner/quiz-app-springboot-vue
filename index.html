@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quiz Engine - Spring Boot & Vue 3</title>
+    <!-- Tailwind CSS via CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 & Axios CDN -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+    <!-- Inter Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen py-10 px-4">
+
+<div id="app" class="max-w-3xl mx-auto">
+
+    <!-- HEADER -->
+    <header class="flex flex-col sm:flex-row items-center justify-between border-b border-slate-800 pb-6 mb-8 gap-4">
+        <div>
+            <h1 class="text-3xl font-bold tracking-tight text-white flex items-center gap-3">
+                <span class="p-2 bg-indigo-600 rounded-lg text-white text-xl">⚡</span>
+                Interactive Quiz Engine
+            </h1>
+            <p class="text-slate-400 text-sm mt-1">Powered by Spring Boot, MySQL & Vue 3</p>
+        </div>
+
+        <!-- NAV TABS -->
+        <nav class="flex bg-slate-800 p-1 rounded-xl border border-slate-700">
+            <button
+                    @click="switchTab('take')"
+                    :class="currentTab === 'take' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'"
+                    class="px-4 py-2 text-sm font-medium rounded-lg transition-all duration-200">
+                Take Quiz
+            </button>
+            <button
+                    @click="switchTab('add')"
+                    :class="currentTab === 'add' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'"
+                    class="px-4 py-2 text-sm font-medium rounded-lg transition-all duration-200">
+                Manage Questions
+            </button>
+        </nav>
+    </header>
+
+    <!-- ERROR NOTIFICATION -->
+    <div v-if="errorMessage" class="mb-6 p-4 bg-red-500/10 border border-red-500/30 rounded-xl text-red-400 text-sm flex items-center gap-3">
+        <span>⚠️</span>
+        <span>{{ errorMessage }}</span>
+    </div>
+
+    <!-- TAB 1: TAKE QUIZ -->
+    <main v-if="currentTab === 'take'">
+
+        <!-- SCORE SUMMARY BANNER (Shown after submission) -->
+        <div v-if="isSubmitted" class="mb-8 p-6 bg-slate-800/80 border border-slate-700 rounded-2xl shadow-xl backdrop-blur-md">
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div>
+                    <h2 class="text-xl font-bold text-white">Quiz Completed! 🎉</h2>
+                    <p class="text-slate-400 text-sm mt-1">Review your results below. Correct answers are highlighted in green.</p>
+                </div>
+                <div class="flex items-center gap-4">
+                    <div class="text-right">
+                        <span class="text-3xl font-extrabold text-indigo-400">{{ score }}</span>
+                        <span class="text-slate-400 text-lg"> / {{ totalQuestions }}</span>
+                        <p class="text-xs text-slate-400 mt-0.5">({{ Math.round((score / totalQuestions) * 100) }}% Score)</p>
+                    </div>
+                    <button @click="resetQuiz" class="px-4 py-2.5 bg-slate-700 hover:bg-slate-600 text-white font-medium text-sm rounded-lg transition-colors">
+                        Retake Quiz
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- QUESTIONS LIST -->
+        <div v-if="questions.length === 0 && !errorMessage" class="text-center py-16 text-slate-500">
+            Loading questions from server...
+        </div>
+
+        <div class="space-y-6">
+            <div
+                    v-for="(q, qIndex) in questions"
+                    :key="q.id"
+                    class="bg-slate-800/60 border border-slate-700/60 p-6 rounded-2xl shadow-sm hover:border-slate-600 transition-colors">
+
+                <div class="flex items-start justify-between gap-4 mb-4">
+                    <h3 class="font-semibold text-lg text-slate-100">
+                        <span class="text-indigo-400 font-bold mr-2">Q{{ qIndex + 1 }}.</span> {{ q.prompt }}
+                    </h3>
+
+                    <!-- Result Tag -->
+                    <span v-if="isSubmitted"
+                          :class="userAnswers[q.id] === correctAnswersMap[q.id] ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' : 'bg-red-500/10 text-red-400 border-red-500/30'"
+                          class="px-3 py-1 rounded-full text-xs font-semibold border flex items-center gap-1 shrink-0">
+              <span v-if="userAnswers[q.id] === correctAnswersMap[q.id]">✓ Correct</span>
+              <span v-else>✗ Incorrect</span>
+            </span>
+                </div>
+
+                <!-- OPTIONS -->
+                <div class="space-y-2.5">
+                    <label
+                            v-for="(option, optIndex) in q.options"
+                            :key="optIndex"
+                            :class="getOptionClass(q.id, optIndex)"
+                            class="flex items-center gap-3 p-3.5 rounded-xl border text-sm cursor-pointer transition-all duration-150">
+
+                        <input
+                                type="radio"
+                                :name="'q-' + q.id"
+                                :value="optIndex"
+                                v-model="userAnswers[q.id]"
+                                :disabled="isSubmitted"
+                                class="w-4 h-4 text-indigo-600 bg-slate-900 border-slate-700 focus:ring-indigo-500 focus:ring-offset-slate-900">
+
+                        <span class="flex-1 font-medium">{{ option }}</span>
+
+                        <!-- Badge for Correct Option when User Guessed Wrong -->
+                        <span v-if="isSubmitted && optIndex === correctAnswersMap[q.id] && userAnswers[q.id] !== correctAnswersMap[q.id]"
+                              class="text-xs font-bold text-emerald-400 uppercase tracking-wider bg-emerald-500/20 px-2 py-0.5 rounded">
+                Correct Choice
+              </span>
+                    </label>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- SUBMIT BUTTON -->
+        <div v-if="questions.length > 0 && !isSubmitted" class="mt-8 flex justify-end">
+            <button
+                    @click="submitQuiz"
+                    :disabled="!allAnswered"
+                    :class="allAnswered ? 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/30' : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700'"
+                    class="px-8 py-3.5 rounded-xl font-semibold text-base transition-all duration-200">
+                Submit Answers
+            </button>
+        </div>
+
+    </main>
+
+    <!-- TAB 2: ADD QUESTION -->
+    <main v-if="currentTab === 'add'" class="bg-slate-800/60 border border-slate-700/60 p-8 rounded-2xl shadow-xl">
+        <h2 class="text-xl font-bold text-white mb-6">Create Question</h2>
+
+        <form @submit.prevent="createQuestion" class="space-y-5">
+            <div>
+                <label class="block text-sm font-medium text-slate-300 mb-2">Question Prompt</label>
+                <input
+                        type="text"
+                        v-model="newQuestion.prompt"
+                        placeholder="e.g., What is the default value of a boolean in Java?"
+                        required
+                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500">
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium text-slate-300 mb-2">Options (Comma Separated)</label>
+                <input
+                        type="text"
+                        v-model="optionsInput"
+                        placeholder="true, false, null, 0"
+                        required
+                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500">
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium text-slate-300 mb-2">Correct Option Index (0-based)</label>
+                <input
+                        type="number"
+                        v-model.number="newQuestion.correctAnswerIndex"
+                        min="0"
+                        required
+                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500">
+                <p class="text-xs text-slate-500 mt-1">0 for 1st option, 1 for 2nd option, etc.</p>
+            </div>
+
+            <div class="pt-4 flex justify-end">
+                <button
+                        type="submit"
+                        class="px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl text-sm transition-all duration-200 shadow-lg shadow-indigo-600/20">
+                    Save Question to Database
+                </button>
+            </div>
+        </form>
+    </main>
+
+</div>
+
+<script>
+    const { createApp } = Vue;
+
+    createApp({
+        data() {
+            return {
+                currentTab: 'take',
+                questions: [],
+                userAnswers: {}, // Maps questionId -> selectedOptionIndex
+                correctAnswersMap: {}, // Maps questionId -> correctAnswerIndex (from backend)
+                isSubmitted: false,
+                score: 0,
+                totalQuestions: 0,
+                errorMessage: null,
+                optionsInput: '',
+                newQuestion: {
+                    prompt: '',
+                    options: [],
+                    correctAnswerIndex: 0
+                }
+            }
+        },
+        computed: {
+            allAnswered() {
+                return this.questions.length > 0 && Object.keys(this.userAnswers).length === this.questions.length;
+            }
+        },
+        mounted() {
+            this.fetchQuestions();
+        },
+        methods: {
+            switchTab(tab) {
+                this.currentTab = tab;
+                this.errorMessage = null;
+            },
+
+            async fetchQuestions() {
+                try {
+                    const response = await axios.get('http://localhost:8080/api/quiz/questions');
+                    this.questions = response.data;
+                } catch (err) {
+                    this.errorMessage = 'Could not connect to Spring Boot API at http://localhost:8080. Ensure backend is running.';
+                }
+            },
+
+            async submitQuiz() {
+                this.errorMessage = null;
+                const payload = Object.keys(this.userAnswers).map(qId => ({
+                    questionId: parseInt(qId),
+                    selectedOptionIndex: this.userAnswers[qId]
+                }));
+
+                try {
+                    const response = await axios.post('http://localhost:8080/api/quiz/submit', payload);
+                    this.score = response.data.score;
+                    this.totalQuestions = response.data.total;
+                    this.correctAnswersMap = response.data.correctAnswers;
+                    this.isSubmitted = true;
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                } catch (err) {
+                    this.errorMessage = 'Failed to submit answers to server.';
+                }
+            },
+
+            resetQuiz() {
+                this.userAnswers = {};
+                this.correctAnswersMap = {};
+                this.isSubmitted = false;
+                this.score = 0;
+            },
+
+            // Dynamic Class Binder for Correct / Wrong Highlighting
+            getOptionClass(questionId, optionIndex) {
+                const selectedOption = this.userAnswers[questionId];
+                const correctOption = this.correctAnswersMap[questionId];
+
+                // State 1: After Submission
+                if (this.isSubmitted) {
+                    if (optionIndex === correctOption) {
+                        return 'bg-emerald-500/10 border-emerald-500/50 text-emerald-300 font-semibold'; // Correct Option (Green)
+                    }
+                    if (selectedOption === optionIndex && selectedOption !== correctOption) {
+                        return 'bg-red-500/10 border-red-500/50 text-red-400 font-semibold'; // Wrong Pick (Red)
+                    }
+                    return 'bg-slate-900/40 border-slate-800 text-slate-500 opacity-60'; // Unselected Default
+                }
+
+                // State 2: Before Submission
+                if (selectedOption === optionIndex) {
+                    return 'bg-indigo-600/10 border-indigo-500 text-indigo-300'; // Selected Option
+                }
+                return 'bg-slate-900/60 border-slate-700/60 text-slate-300 hover:border-slate-600 hover:bg-slate-900';
+            },
+
+            async createQuestion() {
+                this.errorMessage = null;
+                this.newQuestion.options = this.optionsInput.split(',').map(s => s.trim());
+
+                try {
+                    await axios.post('http://localhost:8080/api/quiz/questions', this.newQuestion);
+                    this.newQuestion.prompt = '';
+                    this.optionsInput = '';
+                    await this.fetchQuestions();
+                    this.switchTab('take');
+                } catch (err) {
+                    if (err.response && err.response.data && err.response.data.validationErrors) {
+                        this.errorMessage = 'Validation Failed: ' + Object.values(err.response.data.validationErrors).join(', ');
+                    } else {
+                        this.errorMessage = 'Failed to create question.';
+                    }
+                }
+            }
+        }
+    }).mount('#app');
+</script>
+</body>
+</html>

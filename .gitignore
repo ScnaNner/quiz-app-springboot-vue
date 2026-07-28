@@ -1,0 +1,18 @@
+# Compiled class files & build directories
+target/
+*.class
+
+# IDE configuration files
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+.vscode/
+
+# System / OS files
+.DS_Store
+Thumbs.db
+
+# Application properties override (if containing secrets)
+# application-secret.properties
